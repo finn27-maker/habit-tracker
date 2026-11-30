@@ -150,7 +150,9 @@ function readData(raw: unknown): BackupData {
     const type = text(r.type);
     check(ITEM_TYPES.includes(type as ItemType));
     const listId = id(r.listId);
-    check(listIds.has(listId));
+    // Deleting a list keeps its items in Recently deleted, still pointing at the gone list;
+    // restoring one there picks another list. So only active items need their list here.
+    check(listIds.has(listId) || r.archivedAt !== undefined);
     return {
       id: id(r.id),
       listId,

@@ -118,6 +118,33 @@ describe('round trip', () => {
     expect(await fresh.read()).toEqual(original);
   });
 
+  it('restores a file exported after deleting a list, deleted items and all (s33)', async () => {
+    const { lists, items, backup } = await setup();
+    await items.create({ title: 'Journal', listId: 'list-3', type: 'daily' });
+    await items.toggleDay('id-5', '2026-10-13');
+    await items.create({ title: 'Kept', listId: 'list-4', type: 'todo' });
+    expect(await lists.remove('list-3')).toEqual({ ok: true, value: undefined });
+    const original = await backup.read();
+    const file = JSON.stringify(createBackup(original.ok ? original.value : restored, new Date(NOW)));
+
+    const parsed = parseBackup(file);
+    expect(parsed.ok).toBe(true);
+    const freshDb = createDb(`backup-repo-${++dbCounter}`);
+    const fresh = createBackupRepo(freshDb);
+    expect(parsed.ok && (await fresh.restore(parsed.value.data))).toEqual({ ok: true, value: undefined });
+    expect(await fresh.read()).toEqual(original);
+    expect(await freshDb.items.get('id-5')).toMatchObject({
+      title: 'Journal',
+      listId: 'list-3',
+      archivedAt: expect.any(Number),
+    });
+
+    // Restoring it from Recently deleted puts it, with its check-in, in a list that exists.
+    const restoredItem = await createItemsRepo(freshDb).restore('id-5');
+    expect(restoredItem.ok && restoredItem.value.item.listId).not.toBe('list-3');
+    expect(await freshDb.completions.where('itemId').equals('id-5').count()).toBe(1);
+  });
+
   // Timed in e2e/backup.spec.ts against a real browser's IndexedDB; here only correctness.
   it('restores three years of history', async () => {
     const { backup } = await setup();

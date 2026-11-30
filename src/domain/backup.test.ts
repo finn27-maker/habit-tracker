@@ -92,7 +92,7 @@ describe('parseBackup', () => {
     ['a list with an unknown colour', (d: BackupData) => Object.assign(d.lists[0]!, { color: 'plaid' })],
     ['a list with a text order', (d: BackupData) => Object.assign(d.lists[0]!, { order: '1' })],
     ['two lists with one id', (d: BackupData) => Object.assign(d.lists[1]!, { id: 'l1' })],
-    ['an item in a missing list', (d: BackupData) => Object.assign(d.items[0]!, { listId: 'nope' })],
+    ['an active item in a missing list', (d: BackupData) => Object.assign(d.items[0]!, { listId: 'nope' })],
     ['an item of an unknown type', (d: BackupData) => Object.assign(d.items[0]!, { type: 'monthly' })],
     ['an item with no title', (d: BackupData) => Object.assign(d.items[0]!, { title: 7 })],
     ['a bad due date', (d: BackupData) => Object.assign(d.items[2]!, { dueDate: '2026-13-01' })],
@@ -110,6 +110,11 @@ describe('parseBackup', () => {
     ['a record that is not an object', (d: BackupData) => (d.lists as unknown[]).push('x')],
   ])('calls a file with %s damaged', (_what, change) => {
     expect(parseBackup(withData(change))).toEqual({ ok: false, error: BACKUP_DAMAGED });
+  });
+
+  it('accepts a deleted item whose list was deleted too (s33)', () => {
+    const parsed = parseBackup(withData((d) => Object.assign(d.items[4]!, { listId: 'gone-list' })));
+    expect(parsed.ok && parsed.value.data.items[4]).toMatchObject({ id: 'i5', listId: 'gone-list', archivedAt: 9 });
   });
 
   it('refuses a file over 20 MB before reading it', () => {
