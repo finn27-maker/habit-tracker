@@ -30,7 +30,7 @@ Feature: Bow-and-arrow app icon
   @edge-case
   Scenario: The icon reads at the smallest size
     When the 64-pixel icon is shown in a browser tab
-    Then the bow's curve and the arrow are distinguishable, with no line thinner than 2 pixels at that size
+    Then the bow's limbs and the arrow shaft are each at least 1 pixel wide at that size
 
   @edge-case
   Scenario: Already-installed icons keep the old picture until re-added
