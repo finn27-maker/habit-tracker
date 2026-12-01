@@ -128,7 +128,8 @@ describe('Lists screen', () => {
     await openCreateForm();
     await fillForm('<img src=x onerror=alert(1)>', '📚', 'teal');
 
-    await screen.findByText('<img src=x onerror=alert(1)>');
+    // The save goes through IndexedDB; under a busy full run it has taken just over 1 s.
+    await screen.findByText('<img src=x onerror=alert(1)>', {}, { timeout: 3000 });
     expect(document.querySelectorAll('img')).toHaveLength(0);
   });
 
