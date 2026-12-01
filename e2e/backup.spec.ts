@@ -154,6 +154,34 @@ test('a file that is not a backup is refused and nothing changes', async ({ page
   await expect(page.locator('.name')).toHaveText(['Health', 'Home', 'Work', 'Personal']);
 });
 
+test('a damaged backup says which rule it breaks, without showing its data (s34)', async ({ page }) => {
+  await stubShare(page, true);
+  await page.goto('./');
+  await openLists(page);
+
+  const data = {
+    lists: [{ id: 'r1', name: 'Reading', emoji: '📚', color: 'teal', order: 0 }],
+    items: [{ id: 't-123', listId: 'gone', type: 'todo', title: 'Call the bank', order: 0 }],
+    completions: [],
+    targetHistory: [],
+  };
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'habit-tracker-backup-2026-11-30.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({ app: 'habit-tracker', version: 1, exportedAt: '2026-11-30T20:00:00.000Z', data }),
+    ),
+  });
+  const backup = page.getByRole('region', { name: 'Backup' });
+  await expect(backup).toContainText(
+    "This backup file is damaged and can't be restored: a habit, goal or to-do belongs to a list that isn't in the file.",
+  );
+  await expect(backup).not.toContainText('Call the bank');
+  await expect(backup).not.toContainText('t-123');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.name')).toHaveText(['Health', 'Home', 'Work', 'Personal']);
+});
+
 // The time is recorded, but only a pathological slowdown fails: Linux WebKit on GitHub's runner
 // took ~7 s where macOS WebKit took under 3 s, and neither is an iPhone. Real-phone timing is a
 // manual check (see features/s7-backup.feature).

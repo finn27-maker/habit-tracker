@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { fastestOf } from '../testing/timing';
 import { addDaysToKey } from './dates';
 import {
-  BACKUP_DAMAGED,
   BACKUP_NEWER,
+  DAMAGED,
   BACKUP_TOO_LARGE,
   MAX_BACKUP_BYTES,
   NOT_A_BACKUP,
@@ -13,6 +13,7 @@ import {
   backupFileName,
   backupReminder,
   createBackup,
+  damagedMessage,
   parseBackup,
   summarizeBackup,
   type BackupData,
@@ -78,38 +79,58 @@ describe('parseBackup', () => {
     ['null', 'null', NOT_A_BACKUP],
     ['another app', text(envelope({ app: 'other' })), NOT_A_BACKUP],
     ['a newer version', text(envelope({ version: 2 })), BACKUP_NEWER],
-    ['a broken version', text(envelope({ version: '1' })), BACKUP_DAMAGED],
-    ['version 0', text(envelope({ version: 0 })), BACKUP_DAMAGED],
-    ['no export time', text(envelope({ exportedAt: 'soon' })), BACKUP_DAMAGED],
-    ['no data', text(envelope({ data: null })), BACKUP_DAMAGED],
-    ['data without arrays', text(envelope({ data: { lists: {} } })), BACKUP_DAMAGED],
+    ['a broken version', text(envelope({ version: '1' })), damagedMessage(DAMAGED.version)],
+    ['version 0', text(envelope({ version: 0 })), damagedMessage(DAMAGED.version)],
+    ['no export time', text(envelope({ exportedAt: 'soon' })), damagedMessage(DAMAGED.version)],
+    ['no data', text(envelope({ data: null })), damagedMessage(DAMAGED.shape)],
+    ['data without arrays', text(envelope({ data: { lists: {} } })), damagedMessage(DAMAGED.shape)],
   ])('refuses %s', (_what, input, error) => {
     expect(parseBackup(input)).toEqual({ ok: false, error });
   });
 
-  it.each([
-    ['a list without an id', (d: BackupData) => Object.assign(d.lists[0]!, { id: '' })],
-    ['a list with an unknown colour', (d: BackupData) => Object.assign(d.lists[0]!, { color: 'plaid' })],
-    ['a list with a text order', (d: BackupData) => Object.assign(d.lists[0]!, { order: '1' })],
-    ['two lists with one id', (d: BackupData) => Object.assign(d.lists[1]!, { id: 'l1' })],
-    ['an active item in a missing list', (d: BackupData) => Object.assign(d.items[0]!, { listId: 'nope' })],
-    ['an item of an unknown type', (d: BackupData) => Object.assign(d.items[0]!, { type: 'monthly' })],
-    ['an item with no title', (d: BackupData) => Object.assign(d.items[0]!, { title: 7 })],
-    ['a bad due date', (d: BackupData) => Object.assign(d.items[2]!, { dueDate: '2026-13-01' })],
-    ['a text completion time', (d: BackupData) => Object.assign(d.items[3]!, { completedAt: 'x' })],
-    ['a text archive time', (d: BackupData) => Object.assign(d.items[4]!, { archivedAt: 'x' })],
-    ['two items with one id', (d: BackupData) => Object.assign(d.items[1]!, { id: 'i1' })],
-    ['a completion on 2026-02-30', (d: BackupData) => Object.assign(d.completions[0]!, { dayKey: '2026-02-30' })],
-    ['a completion for a missing item', (d: BackupData) => Object.assign(d.completions[0]!, { itemId: 'nope' })],
-    ['a completion with no time', (d: BackupData) => Object.assign(d.completions[0]!, { createdAt: null })],
-    ['two completions with one id', (d: BackupData) => Object.assign(d.completions[1]!, { id: 'c1' })],
-    ['a target for a missing item', (d: BackupData) => Object.assign(d.targetHistory[0]!, { itemId: 'nope' })],
-    ['a target of zero', (d: BackupData) => Object.assign(d.targetHistory[0]!, { target: 0 })],
-    ['a target on a bad day', (d: BackupData) => Object.assign(d.targetHistory[0]!, { effectiveWeekStart: 'x' })],
-    ['two targets for one week', (d: BackupData) => d.targetHistory.push({ ...d.targetHistory[0]! })],
-    ['a record that is not an object', (d: BackupData) => (d.lists as unknown[]).push('x')],
-  ])('calls a file with %s damaged', (_what, change) => {
-    expect(parseBackup(withData(change))).toEqual({ ok: false, error: BACKUP_DAMAGED });
+  type Change = (d: BackupData) => unknown;
+  it.each<[string, Change, string]>([
+    ['a list without an id', (d) => Object.assign(d.lists[0]!, { id: '' }), DAMAGED.list],
+    ['a list with an unknown colour', (d) => Object.assign(d.lists[0]!, { color: 'plaid' }), DAMAGED.list],
+    ['a list with a text order', (d) => Object.assign(d.lists[0]!, { order: '1' }), DAMAGED.list],
+    ['two lists with one id', (d) => Object.assign(d.lists[1]!, { id: 'l1' }), DAMAGED.listTwice],
+    ['an active item in a missing list', (d) => Object.assign(d.items[0]!, { listId: 'nope' }), DAMAGED.itemList],
+    ['an item of an unknown type', (d) => Object.assign(d.items[0]!, { type: 'monthly' }), DAMAGED.item],
+    ['an item with no title', (d) => Object.assign(d.items[0]!, { title: 7 }), DAMAGED.item],
+    ['a bad due date', (d) => Object.assign(d.items[2]!, { dueDate: '2026-13-01' }), DAMAGED.item],
+    ['a text completion time', (d) => Object.assign(d.items[3]!, { completedAt: 'x' }), DAMAGED.item],
+    ['a text archive time', (d) => Object.assign(d.items[4]!, { archivedAt: 'x' }), DAMAGED.item],
+    ['two items with one id', (d) => Object.assign(d.items[1]!, { id: 'i1' }), DAMAGED.itemTwice],
+    ['a completion on 2026-02-30', (d) => Object.assign(d.completions[0]!, { dayKey: '2026-02-30' }), DAMAGED.checkIn],
+    ['a completion for a missing item', (d) => Object.assign(d.completions[0]!, { itemId: 'nope' }), DAMAGED.checkInItem],
+    ['a completion with no time', (d) => Object.assign(d.completions[0]!, { createdAt: null }), DAMAGED.checkIn],
+    ['two completions with one id', (d) => Object.assign(d.completions[1]!, { id: 'c1' }), DAMAGED.checkInTwice],
+    ['a target for a missing item', (d) => Object.assign(d.targetHistory[0]!, { itemId: 'nope' }), DAMAGED.targetItem],
+    ['a target of zero', (d) => Object.assign(d.targetHistory[0]!, { target: 0 }), DAMAGED.target],
+    ['a target on a bad day', (d) => Object.assign(d.targetHistory[0]!, { effectiveWeekStart: 'x' }), DAMAGED.target],
+    ['two targets for one week', (d) => d.targetHistory.push({ ...d.targetHistory[0]! }), DAMAGED.targetTwice],
+    ['a record that is not an object', (d) => (d.lists as unknown[]).push('x'), DAMAGED.shape],
+  ])('calls a file with %s damaged, naming why', (_what, change, reason) => {
+    expect(parseBackup(withData(change))).toEqual({
+      ok: false,
+      error: `This backup file is damaged and can't be restored: ${reason}.`,
+    });
+  });
+
+  it('names the first broken rule when several are broken', () => {
+    const file = withData((d) => {
+      Object.assign(d.lists[0]!, { id: '' });
+      Object.assign(d.completions[0]!, { dayKey: 'x' });
+    });
+    expect(parseBackup(file)).toEqual({ ok: false, error: damagedMessage(DAMAGED.list) });
+  });
+
+  it('never puts a title, note or id in the message', () => {
+    const file = withData((d) => Object.assign(d.items[2]!, { id: 't-123', title: 'Call the bank', listId: 'nope' }));
+    const parsed = parseBackup(file);
+    expect(parsed.ok).toBe(false);
+    const message = parsed.ok ? '' : parsed.error;
+    for (const secret of ['Call the bank', 't-123', 'nope', 'Meditate']) expect(message).not.toContain(secret);
   });
 
   it('accepts a deleted item whose list was deleted too (s33)', () => {

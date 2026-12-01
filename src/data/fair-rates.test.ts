@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { createBackup, parseBackup, BACKUP_DAMAGED } from '../domain/backup';
+import { createBackup, parseBackup, DAMAGED, damagedMessage } from '../domain/backup';
 import { FIXTURE_LISTS } from '../testing/fixture-lists';
 import { createBackupRepo } from './backup-repo';
 import { createDb } from './db';
@@ -76,6 +76,6 @@ describe('the day a habit was added', () => {
     const data = await ctx.backup.read();
     const file = createBackup(data.ok ? data.value : (undefined as never), new Date());
     file.data.items[0]!.startedOn = 'yesterday';
-    expect(parseBackup(JSON.stringify(file))).toEqual({ ok: false, error: BACKUP_DAMAGED });
+    expect(parseBackup(JSON.stringify(file))).toEqual({ ok: false, error: damagedMessage(DAMAGED.item) });
   });
 });
