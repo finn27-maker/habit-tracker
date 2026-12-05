@@ -24,6 +24,7 @@ export const DAMAGED = {
   target: 'a weekly target is incomplete',
   targetItem: "a weekly target belongs to a goal that isn't in the file",
   targetTwice: 'a goal has two targets for the same week',
+  paired: 'its paired marker is incomplete',
 } as const;
 export const damagedMessage = (reason: string) => `This backup file is damaged and can't be restored: ${reason}.`;
 export const BACKUP_TOO_LARGE = 'This file is too large to be a Habit Tracker backup.';
@@ -79,6 +80,8 @@ export interface BackupData {
   items: BackupItem[];
   completions: BackupCompletion[];
   targetHistory: BackupTarget[];
+  /** Set when the phone was paired with the assistant; never the code itself (s35). */
+  paired?: true;
 }
 
 export interface Backup {
@@ -237,7 +240,9 @@ function readData(raw: unknown): BackupData {
     DAMAGED.targetTwice,
   );
 
-  return { lists, items, completions, targetHistory };
+  check(raw.paired === undefined || raw.paired === true, DAMAGED.paired);
+
+  return { lists, items, completions, targetHistory, ...(raw.paired ? { paired: true } : {}) };
 }
 
 /**

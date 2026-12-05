@@ -77,6 +77,114 @@ describe('pairing', () => {
     expect(await repo.unpair()).toEqual({ ok: false, error: SAVE_ERROR });
     await expect(repo.markSynced(NOW)).resolves.toBeUndefined();
     await expect(repo.markNotConnected()).resolves.toBeUndefined();
+    await expect(repo.markAttempted(NOW)).resolves.toBeUndefined();
+    expect((await repo.warningState()).ok).toBe(false);
+  });
+});
+
+describe('the not-connected card state (s35)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  async function roundTrip(from: Awaited<ReturnType<typeof setup>>['db']) {
+    const read = await createBackupRepo(from).read();
+    if (!read.ok) throw new Error(read.error);
+    const file = JSON.stringify(createBackup(read.value, new Date(NOW)));
+    const parsed = parseBackup(file);
+    if (!parsed.ok) throw new Error(parsed.error);
+    return { file, data: parsed.value.data };
+  }
+
+  it('starts with nothing to warn about', async () => {
+    const { repo } = await setup();
+    expect(await repo.warningState()).toEqual({
+      ok: true,
+      value: {
+        expected: false,
+        paired: false,
+        connected: false,
+        lastSyncAt: null,
+        pairedAt: null,
+        lastAttemptAt: null,
+      },
+    });
+  });
+
+  it('records when it was paired, each attempt and the last success', async () => {
+    const { db } = await setup();
+    const repo = createAssistantRepo(db, { now: () => NOW });
+    await repo.pair(CODE);
+    await repo.markAttempted(NOW + 2 * DAY);
+    await repo.markSynced(NOW + DAY);
+    expect(await repo.warningState()).toEqual({
+      ok: true,
+      value: {
+        expected: false,
+        paired: true,
+        connected: true,
+        lastSyncAt: NOW + DAY,
+        pairedAt: NOW,
+        lastAttemptAt: NOW + 2 * DAY,
+      },
+    });
+  });
+
+  it('a backup from a paired phone carries the marker but never the code', async () => {
+    const { db, repo } = await setup();
+    await repo.pair(CODE);
+    const { file, data } = await roundTrip(db);
+    expect(data.paired).toBe(true);
+    expect(file).not.toContain(CODE);
+  });
+
+  it('a backup from a phone never paired has no marker', async () => {
+    const { db } = await setup();
+    const { file, data } = await roundTrip(db);
+    expect(data.paired).toBeUndefined();
+    expect(file).not.toContain('paired');
+  });
+
+  it('restoring the marker on an unpaired phone expects pairing, and keeps it in the next backup', async () => {
+    const source = await setup();
+    await source.repo.pair(CODE);
+    const { data } = await roundTrip(source.db);
+
+    const target = await setup();
+    expect(await createBackupRepo(target.db).restore(data)).toEqual({ ok: true, value: undefined });
+    expect(await target.repo.warningState()).toMatchObject({ value: { expected: true, paired: false } });
+    expect(await target.repo.code()).toBeNull();
+    expect((await roundTrip(target.db)).data.paired).toBe(true);
+  });
+
+  it('pairing or Remove clears the marker', async () => {
+    const source = await setup();
+    await source.repo.pair(CODE);
+    const { data } = await roundTrip(source.db);
+
+    const target = await setup();
+    await createBackupRepo(target.db).restore(data);
+    await target.repo.pair(CODE);
+    expect(await target.repo.warningState()).toMatchObject({ value: { expected: false, paired: true } });
+
+    await createBackupRepo(target.db).restore(data);
+    expect(await target.repo.warningState()).toMatchObject({ value: { expected: false } });
+    await target.repo.unpair();
+    await createBackupRepo(target.db).restore(data);
+    expect(await target.repo.warningState()).toMatchObject({ value: { expected: true } });
+    await target.repo.unpair();
+    expect(await target.repo.warningState()).toMatchObject({ value: { expected: false } });
+    expect((await roundTrip(target.db)).data.paired).toBeUndefined();
+  });
+
+  it('restoring a backup without the marker clears an earlier one', async () => {
+    const source = await setup();
+    await source.repo.pair(CODE);
+    const marked = (await roundTrip(source.db)).data;
+    const plain = (await roundTrip((await setup()).db)).data;
+
+    const target = await setup();
+    await createBackupRepo(target.db).restore(marked);
+    await createBackupRepo(target.db).restore(plain);
+    expect(await target.repo.warningState()).toMatchObject({ value: { expected: false } });
   });
 });
 

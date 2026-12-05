@@ -1,5 +1,6 @@
 import type { BackupData, BackupList } from '../domain/backup';
 import { ok, type Result } from '../domain/result';
+import { CODE, EXPECTED } from './assistant-keys';
 import type { HabitDb } from './db';
 import { SAVE_ERROR, guard } from './errors';
 import { STARTERS_SEEDED } from './lists-repo';
@@ -40,20 +41,34 @@ export function createBackupRepo(db: HabitDb): BackupRepo {
       await db.meta.put({ key, value });
       return ok(undefined);
     });
+  const wasPaired = async () =>
+    (await db.meta.get(CODE)) !== undefined || (await db.meta.get(EXPECTED))?.value === true;
 
   return {
     read: () =>
       guard(BACKUP_READ_ERROR, () =>
-        db.transaction('r', db.lists, db.items, db.completions, db.targetHistory, async () => {
-          const [lists, items, completions, targetHistory] = await Promise.all([
-            db.lists.orderBy('order').toArray(),
-            db.items.toArray(),
-            db.completions.toArray(),
-            db.targetHistory.toArray(),
-          ]);
-          items.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
-          return ok({ lists: lists as BackupList[], items, completions, targetHistory });
-        }),
+        db.transaction(
+          'r',
+          [db.lists, db.items, db.completions, db.targetHistory, db.meta],
+          async () => {
+            const [lists, items, completions, targetHistory, paired] = await Promise.all([
+              db.lists.orderBy('order').toArray(),
+              db.items.toArray(),
+              db.completions.toArray(),
+              db.targetHistory.toArray(),
+              wasPaired(),
+            ]);
+            items.sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+            return ok({
+              lists: lists as BackupList[],
+              items,
+              completions,
+              targetHistory,
+              // Only that this phone was paired, never the code (s35).
+              ...(paired ? { paired: true as const } : {}),
+            });
+          },
+        ),
       ),
 
     restore: (data) =>
@@ -73,6 +88,12 @@ export function createBackupRepo(db: HabitDb): BackupRepo {
             await db.completions.bulkAdd(data.completions);
             await db.targetHistory.bulkAdd(data.targetHistory);
             await db.meta.put({ key: STARTERS_SEEDED, value: true });
+            // A paired phone's backup restored here asks, on Today, to pair again (s35).
+            if (data.paired && (await db.meta.get(CODE)) === undefined) {
+              await db.meta.put({ key: EXPECTED, value: true });
+            } else {
+              await db.meta.delete(EXPECTED);
+            }
             return ok(undefined);
           },
         ),

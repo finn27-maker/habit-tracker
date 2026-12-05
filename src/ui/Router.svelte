@@ -6,6 +6,7 @@
   import type { Push } from '../platform/push';
   import AssistantNotice from './AssistantNotice.svelte';
   import AssistantSheet from './AssistantSheet.svelte';
+  import AssistantWarning from './AssistantWarning.svelte';
   import VersionLine from './VersionLine.svelte';
   import type { ItemsRepo } from '../data/items-repo';
   import type { ListsRepo } from '../data/lists-repo';
@@ -40,6 +41,7 @@
     runSync,
     push,
     revision = 0,
+    syncs = 0,
   }: {
     listsRepo: ListsRepo;
     itemsRepo: ItemsRepo;
@@ -57,6 +59,8 @@
     push?: Push;
     /** Goes up when to-dos arrive from the assistant, so the screen reloads them. */
     revision?: number;
+    /** Goes up after each check-in, so the not-connected card re-reads (s35). */
+    syncs?: number;
   } = $props();
 
   let assistantOpen = $state(false);
@@ -118,6 +122,9 @@
     {/key}
   {:else}
     <InstallBanner hint={installHint} />
+    {#key `${syncs} ${assistantClosings}`}
+      <AssistantWarning repo={assistantRepo} onPair={() => (assistantOpen = true)} />
+    {/key}
     <AssistantNotice repo={assistantRepo} />
     <BackupBanner {backup} />
     <Today {listsRepo} {itemsRepo} {clock} />

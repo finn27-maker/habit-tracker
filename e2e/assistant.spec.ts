@@ -270,3 +270,59 @@ test('the security policy allows only the assistant as an outside connection', a
   const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
   expect(csp).toContain("connect-src 'self' https://app.80dventures.com;");
 });
+
+test('a restored backup from a paired phone asks, on Today, to pair again (s35)', async ({ page }) => {
+  await mockAssistant(page);
+  const sent: string[] = [];
+  page.on('request', (req) => {
+    if (req.url().startsWith(ASSISTANT)) sent.push(req.url());
+  });
+
+  await page.goto('./#/lists');
+  const backup = {
+    app: 'habit-tracker',
+    version: 1,
+    exportedAt: '2026-12-04T20:00:00.000Z',
+    data: {
+      lists: [{ id: 'l1', name: 'Home', emoji: '🏠', color: 'blue', order: 0 }],
+      items: [{ id: 'i1', listId: 'l1', type: 'todo', title: 'Water plants', order: 0 }],
+      completions: [],
+      targetHistory: [],
+      paired: true,
+    },
+  };
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'paired.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(backup)),
+  });
+  await page.getByRole('dialog').getByRole('button', { name: 'Replace everything instead' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Replace' }).click();
+  await expect(page.getByText(/^Restored the backup from /)).toBeVisible();
+
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Today' }).click();
+  const card = page.getByRole('region', { name: 'Assistant connection' });
+  await expect(card).toContainText('Not connected to your assistant');
+  // No code means no request, even with the card showing (decision 7ac92147).
+  expect(sent).toEqual([]);
+
+  // A well-formed code the assistant refuses turns it into the refused card.
+  await card.getByRole('button', { name: 'Pair' }).click();
+  const sheet = page.getByRole('dialog', { name: 'Assistant' });
+  await sheet.getByLabel('Pairing code').fill('Zz9_-defghijklmnopqrstuvwxyz0123456789ABCDE');
+  await sheet.getByRole('button', { name: 'Pair' }).click();
+  await expect(sheet.getByText(/^Not connected/)).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(card).toContainText("Your assistant didn't accept this phone's code");
+
+  // The right code clears it.
+  await card.getByRole('button', { name: 'Pair' }).click();
+  await sheet.getByLabel('Pairing code').fill(CODE);
+  await sheet.getByRole('button', { name: 'Pair' }).click();
+  await expect(sheet.getByText('Connected to your assistant')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close' }).click();
+  await expect(card).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1, name: 'Today' })).toBeVisible();
+  await expect(card).toHaveCount(0);
+});

@@ -99,6 +99,7 @@ export function createAssistantSync(deps: AssistantSyncDeps): AssistantSync {
         const now = deps.now();
         if (!options.force && lastAttempt !== null && now - lastAttempt < MIN_GAP_MS) return 'throttled';
         lastAttempt = now;
+        await deps.repo.markAttempted(now);
         return await run(code);
       } finally {
         busy = false;

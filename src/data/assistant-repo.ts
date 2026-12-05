@@ -1,18 +1,22 @@
 import { FALLBACK_LIST, matchList, type IncomingTodo } from '../domain/assistant';
+import type { AssistantWarningState } from '../domain/assistant-warning';
 import { ok, type Result } from '../domain/result';
+import { CODE, EXPECTED } from './assistant-keys';
 import { businessesOf, type HabitDb, type ItemRecord, type ListRecord } from './db';
 import { SAVE_ERROR, guard } from './errors';
 import { newId as defaultNewId } from './ids';
 
 export const ASSISTANT_LOAD_ERROR = "Couldn't read the assistant settings. Close and reopen the app.";
 
-// Meta keys. The meta table is never exported by a backup and a restore never writes these,
-// so the pairing code stays on this phone only (decision a0c65724).
-const CODE = 'assistantCode';
+// Meta keys. The meta table is never exported by a backup and a restore never writes the code,
+// so it stays on this phone only (decision a0c65724).
 const CONNECTED = 'assistantConnected';
 const LAST_SYNC = 'assistantLastSync';
 /** Ids of items the assistant added since the owner last tapped OK on the Today card. */
 const UNSEEN = 'assistantUnseen';
+const PAIRED_AT = 'assistantPairedAt';
+/** The last time a check-in was actually tried online. */
+const LAST_ATTEMPT = 'assistantLastAttempt';
 
 const ASSISTANT_LIST = { name: FALLBACK_LIST, emoji: '📥', color: 'blue' } as const;
 /** How a list made for a new Scribe business starts (the owner chose these). */
@@ -40,6 +44,10 @@ export interface AssistantRepo {
   status(): Promise<Result<AssistantStatus>>;
   markNotConnected(): Promise<void>;
   markSynced(at: number): Promise<void>;
+  /** Called just before a check-in is tried online. */
+  markAttempted(at: number): Promise<void>;
+  /** What the not-connected card on Today needs (s35). */
+  warningState(): Promise<Result<AssistantWarningState>>;
   /** Adds each to-do once, in one transaction: all of them or none. */
   save(todos: IncomingTodo[]): Promise<Result<SaveOutcome>>;
   /** Arrivals not yet dismissed that still exist, in the order they came, with current titles. */
@@ -50,10 +58,12 @@ export interface AssistantRepo {
 
 export interface AssistantRepoDeps {
   newId?: () => string;
+  now?: () => number;
 }
 
 export function createAssistantRepo(db: HabitDb, deps: AssistantRepoDeps = {}): AssistantRepo {
   const newId = deps.newId ?? defaultNewId;
+  const now = deps.now ?? Date.now;
 
   const readCode = async () => {
     const row = await db.meta.get(CODE);
@@ -125,14 +135,23 @@ export function createAssistantRepo(db: HabitDb, deps: AssistantRepoDeps = {}): 
         db.transaction('rw', db.meta, async () => {
           await db.meta.put({ key: CODE, value: code });
           await db.meta.put({ key: CONNECTED, value: true });
-          await db.meta.delete(LAST_SYNC);
+          await db.meta.put({ key: PAIRED_AT, value: now() });
+          await db.meta.bulkDelete([LAST_SYNC, LAST_ATTEMPT, EXPECTED]);
           return ok(undefined);
         }),
       ),
 
     unpair: () =>
       guard(SAVE_ERROR, async () => {
-        await db.meta.bulkDelete([CODE, CONNECTED, LAST_SYNC, UNSEEN]);
+        await db.meta.bulkDelete([
+          CODE,
+          CONNECTED,
+          LAST_SYNC,
+          UNSEEN,
+          EXPECTED,
+          PAIRED_AT,
+          LAST_ATTEMPT,
+        ]);
         return ok(undefined);
       }),
 
@@ -152,6 +171,26 @@ export function createAssistantRepo(db: HabitDb, deps: AssistantRepoDeps = {}): 
 
     markNotConnected: () => putQuietly(CONNECTED, false),
     markSynced: (at) => putQuietly(LAST_SYNC, at),
+    markAttempted: (at) => putQuietly(LAST_ATTEMPT, at),
+
+    warningState: () =>
+      guard(ASSISTANT_LOAD_ERROR, async () => {
+        const [code, connected, last, expected, pairedAt, attempt] = await Promise.all(
+          [CODE, CONNECTED, LAST_SYNC, EXPECTED, PAIRED_AT, LAST_ATTEMPT].map((key) =>
+            db.meta.get(key),
+          ),
+        );
+        const time = (row: typeof last) => (typeof row?.value === 'number' ? row.value : null);
+        const paired = typeof code?.value === 'string';
+        return ok({
+          expected: expected?.value === true,
+          paired,
+          connected: paired && connected?.value === true,
+          lastSyncAt: time(last),
+          pairedAt: time(pairedAt),
+          lastAttemptAt: time(attempt),
+        });
+      }),
 
     save: (todos) =>
       guard(SAVE_ERROR, () =>

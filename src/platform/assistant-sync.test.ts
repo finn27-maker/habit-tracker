@@ -108,6 +108,25 @@ describe('family safety', () => {
   });
 });
 
+describe('recording attempts for the not-connected card (s35)', () => {
+  it('records an attempt only when a request is actually tried', async () => {
+    const { repo, sync, goOnline, advance } = await setup({ replies: ['throw'] });
+    goOnline(false);
+    await sync.sync();
+    expect(await repo.warningState()).toMatchObject({ value: { lastAttemptAt: null } });
+    goOnline(true);
+    advance(5);
+    expect(await sync.sync()).toBe('failed');
+    expect(await repo.warningState()).toMatchObject({ value: { lastAttemptAt: START + 5, lastSyncAt: null } });
+  });
+
+  it('a successful attempt is also a sync, so nothing looks stale', async () => {
+    const { repo, sync } = await setup({ replies: [pending()] });
+    await sync.sync();
+    expect(await repo.warningState()).toMatchObject({ value: { lastAttemptAt: START, lastSyncAt: START } });
+  });
+});
+
 describe('receiving', () => {
   it('saves new to-dos, acknowledges them and records the sync', async () => {
     const { db, repo, sync } = await setup({ replies: [pending('t1', 't2')] });

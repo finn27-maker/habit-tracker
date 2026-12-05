@@ -110,10 +110,13 @@
     now: Date.now,
   });
   let revision = $state(0);
+  let syncs = $state(0);
 
   async function runSync(force = false): Promise<SyncResult> {
     const result = await assistantSync.sync({ force });
     if (typeof result === 'object' && result.received > 0) revision++;
+    // Skipped runs change nothing the not-connected card reads.
+    if (result !== 'busy' && result !== 'throttled' && result !== 'unpaired') syncs++;
     return result;
   }
 
@@ -169,6 +172,7 @@
   {runSync}
   {push}
   {revision}
+  {syncs}
 />
 
 <UpdateToast

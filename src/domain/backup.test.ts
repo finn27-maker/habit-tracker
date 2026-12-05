@@ -117,6 +117,20 @@ describe('parseBackup', () => {
     });
   });
 
+  it.each([false, 'yes', 1, null])('calls a paired marker of %s damaged (s35)', (marker) => {
+    expect(parseBackup(withData((d) => Object.assign(d, { paired: marker })))).toEqual({
+      ok: false,
+      error: damagedMessage(DAMAGED.paired),
+    });
+  });
+
+  it('keeps a paired marker of true and adds none when it is absent (s35)', () => {
+    const marked = parseBackup(withData((d) => Object.assign(d, { paired: true })));
+    expect(marked.ok && marked.value.data.paired).toBe(true);
+    const plain = parseBackup(withData(() => undefined));
+    expect(plain.ok && 'paired' in plain.value.data).toBe(false);
+  });
+
   it('names the first broken rule when several are broken', () => {
     const file = withData((d) => {
       Object.assign(d.lists[0]!, { id: '' });
